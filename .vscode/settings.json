@@ -1,0 +1,5 @@
+{
+    "cmake.sourceDirectory": "C:/Documents/AI Projects/Dissertation/Testing different models/OpenPose/openpose",
+    "python-envs.defaultEnvManager": "ms-python.python:conda",
+    "python-envs.defaultPackageManager": "ms-python.python:conda"
+}
