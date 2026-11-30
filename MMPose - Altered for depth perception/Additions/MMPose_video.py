@@ -30,6 +30,24 @@ class MMPoseVideo:
 
     baseline_measurement = "left_hip-right_hip"
 
+    displayed_label_keypoints = { # the keypoints for which to display the 3D coordinate labels
+        "right_hip",
+        "left_hip",
+        "left_shoulder",
+        "neck",
+        "head_top",
+        "right_shoulder",
+        "right_elbow",
+        "right_wrist",
+        "left_elbow",
+        "left_wrist",
+        "right_knee",
+        "right_ankle",
+        "left_knee",
+        "left_ankle",
+
+    }
+
     keypoint_names = (
         "Right Shoulder",
         "Right Elbow",
@@ -62,9 +80,12 @@ class MMPoseVideo:
         pred_out_dir="predictions",
         vis_out_dir="visualisations",
         device="cpu",
+        baseline_measurement=None, # the joint pair used to determine the scale factor
     ):
         self.video_path = video_path
         self.user_measurements = user_measurements
+        if baseline_measurement is not None:
+            self.baseline_measurement = baseline_measurement
         if self.baseline_measurement not in user_measurements:
             raise ValueError(
                 f"user_measurements must include the baseline "
@@ -296,10 +317,16 @@ class MMPoseVideo:
                     visualizations[0],
                     cv2.COLOR_RGB2BGR,
                 )
-                self._draw_pair_delta_labels(
+                occupied_label_boxes = self._draw_pair_delta_labels(
                     frame,
                     predictions[0] if predictions else [],
                     frame_pair_coordinates,
+                )
+                self._draw_joint_coordinate_labels(
+                    frame,
+                    predictions[0] if predictions else [],
+                    frame_coordinates,
+                    occupied_label_boxes,
                 )
 
                 if video_writer is None:
@@ -378,9 +405,6 @@ class MMPoseVideo:
                 "z": None,
             }
 
-        if scale_factor is None:
-            return coordinates
-
         root_index = self.measurement_keypoint_indices["left_hip"]
         z_by_index = {root_index: 0.0}
         adjacency = {index: [] for index in range(len(self.keypoint_names))}
@@ -388,11 +412,10 @@ class MMPoseVideo:
             self.measurement_pairs.items()
         ):
             z_distance = pair_z_distances[measurement_name]
-            if z_distance is None:
-                continue
+            z_delta = 0.0 if z_distance is None else z_distance
             # The stored offset is from the first joint to the second.
-            adjacency[first_index].append((second_index, z_distance))
-            adjacency[second_index].append((first_index, -z_distance))
+            adjacency[first_index].append((second_index, z_delta))
+            adjacency[second_index].append((first_index, -z_delta))
 
         pending = deque([root_index])
         while pending:
@@ -406,8 +429,123 @@ class MMPoseVideo:
                 pending.append(neighbor_index)
 
         for index, name in enumerate(self.keypoint_names):
-            coordinates[name]["z"] = z_by_index.get(index)
+            coordinates[name]["z"] = z_by_index.get(index, 0.0)
         return coordinates
+
+    def _draw_joint_coordinate_labels(
+        self,
+        frame,
+        people,
+        joint_coordinates,
+        occupied_label_boxes=(),
+    ):
+        padding = 3
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        font_scale = 0.35
+        thickness = 1
+        frame_height, frame_width = frame.shape[:2]
+        placed_boxes = list(occupied_label_boxes)
+        occupied_box_count = len(placed_boxes)
+
+        for person_number, person in enumerate(people, 1):
+            keypoints = person["keypoints"]
+            for index, name in enumerate(self.keypoint_names):
+                if name.lower().replace(" ", "_") not in (
+                    self.displayed_label_keypoints
+                ):
+                    continue
+                point = keypoints[index]
+                coordinates = joint_coordinates[person_number][name]
+                values = {
+                    axis: "N/A" if value is None else f"{value:.1f}"
+                    for axis, value in coordinates.items()
+                }
+                lines = (
+                    name,
+                    f"X: {values['x']} Y: {values['y']} Z: {values['z']}",
+                )
+                text_sizes = [
+                    cv2.getTextSize(line, font, font_scale, thickness)
+                    for line in lines
+                ]
+                text_width = max(size[0][0] for size in text_sizes)
+                line_height = max(
+                    size[0][1] + size[1] for size in text_sizes
+                )
+                box_width = text_width + padding * 2
+                box_height = line_height * len(lines) + padding * 2
+                if box_width > frame_width or box_height > frame_height:
+                    continue
+
+                x, y = int(float(point[0])), int(float(point[1]))
+                step = max(8, min(box_height // 2, 20))
+                x_positions = list(
+                    range(0, frame_width - box_width + 1, step)
+                )
+                y_positions = list(
+                    range(0, frame_height - box_height + 1, step)
+                )
+                if x_positions[-1] != frame_width - box_width:
+                    x_positions.append(frame_width - box_width)
+                if y_positions[-1] != frame_height - box_height:
+                    y_positions.append(frame_height - box_height)
+                candidates = [
+                    (left, top)
+                    for top in y_positions
+                    for left in x_positions
+                ]
+                candidates.sort(
+                    key=lambda position: (
+                        position[0] + box_width / 2 - x
+                    ) ** 2
+                    + (position[1] + box_height / 2 - y) ** 2
+                )
+                top_left = next(
+                    (
+                        position
+                        for position in candidates
+                        if all(
+                            position[0] + box_width <= placed[0]
+                            or placed[0] + placed[2] <= position[0]
+                            or position[1] + box_height <= placed[1]
+                            or placed[1] + placed[3] <= position[1]
+                            for placed in placed_boxes
+                        )
+                    ),
+                    None,
+                )
+                if top_left is None:
+                    continue
+                placed_boxes.append(
+                    (top_left[0], top_left[1], box_width, box_height)
+                )
+                bottom_right = (
+                    top_left[0] + box_width,
+                    top_left[1] + box_height,
+                )
+                cv2.rectangle(frame, top_left, bottom_right, (255, 255, 255), -1)
+                for line_number, (line, (size, _baseline)) in enumerate(
+                    zip(lines, text_sizes)
+                ):
+                    line_origin = (
+                        top_left[0] + padding,
+                        top_left[1]
+                        + padding
+                        + size[1]
+                        + line_number * line_height,
+                    )
+                    cv2.putText(
+                        frame,
+                        line,
+                        line_origin,
+                        font,
+                        font_scale,
+                        (0, 0, 0),
+                        thickness,
+                        cv2.LINE_AA,
+                    )
+
+        return placed_boxes[occupied_box_count:]
 
     def _draw_pair_delta_labels(self, frame, people, pair_coordinates):
         labels = []
@@ -417,6 +555,14 @@ class MMPoseVideo:
             for measurement_name, (first_index, second_index) in (
                 self.measurement_pairs.items()
             ):
+                if not all(
+                    self.keypoint_names[index]
+                    .lower()
+                    .replace(" ", "_")
+                    in self.displayed_label_keypoints
+                    for index in (first_index, second_index)
+                ):
+                    continue
                 first_point = keypoints[first_index]
                 second_point = keypoints[second_index]
                 midpoint = (
@@ -431,14 +577,14 @@ class MMPoseVideo:
                     delta_label = "dX: N/A  dY: N/A  dZ: N/A"
                     distance_label = "Euclidean 3D: N/A"
                 else:
-                    z_label = "N/A" if delta_z is None else f"{delta_z:.1f}"
+                    z_label = "0.0" if delta_z is None else f"{delta_z:.1f}"
                     delta_label = (
                         f"dX: {delta_x:.1f}  "
                         f"dY: {delta_y:.1f}  "
                         f"dZ: {z_label}"
                     )
                     if delta_z is None:
-                        distance_label = "Euclidean 3D: N/A"
+                        distance_label = "Euclidean 3D: "f"{sqrt(delta_x ** 2 + delta_y ** 2):.1f}"
                     else:
                         distance_label = (
                             "Euclidean 3D: "
@@ -558,3 +704,4 @@ class MMPoseVideo:
                     1,
                     cv2.LINE_AA,
                 )
+        return placed_boxes
