@@ -40,6 +40,6 @@ user_measurements = {
 }
 
 if __name__ == "__main__":
-    MMPoseVideo(video_path="test2.mp4", 
+    MMPoseVideo(video_path="../test2.mp4", 
                 user_measurements=user_measurements, 
                 baseline_measurement="left_hip-right_hip")
