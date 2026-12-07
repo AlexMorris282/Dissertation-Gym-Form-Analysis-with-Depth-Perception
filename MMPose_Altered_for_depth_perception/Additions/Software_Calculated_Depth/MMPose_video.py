@@ -31,20 +31,20 @@ class MMPoseVideo:
     baseline_measurement = "left_hip-right_hip"
 
     displayed_label_keypoints = { # the keypoints for which to display the 3D coordinate labels
-        "right_hip",
-        "left_hip",
-        "left_shoulder",
-        "neck",
-        "head_top",
+        #"right_hip",
+        #"left_hip",
+        #"left_shoulder",
+        #"neck",
+        #"head_top",
         "right_shoulder",
         "right_elbow",
         "right_wrist",
-        "left_elbow",
-        "left_wrist",
-        "right_knee",
-        "right_ankle",
-        "left_knee",
-        "left_ankle",
+        #"left_elbow",
+        #"left_wrist",
+        #"right_knee",
+        #"right_ankle",
+        #"left_knee",
+        #"left_ankle",
 
     }
 

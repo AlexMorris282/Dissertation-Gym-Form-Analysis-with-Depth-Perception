@@ -150,40 +150,38 @@ class MMPoseVideo_With_Monocular_Depth:
         display_started = False
 
         try:
-            if self.show:
-                depth_estimator = DepthAnythingV2Wrapper()
-                depth_video = cv2.VideoCapture(self.video_path)
-                if not depth_video.isOpened():
-                    raise RuntimeError(
-                        f"Could not open video for depth inference: "
-                        f"{self.video_path}"
-                    )
+            depth_estimator = DepthAnythingV2Wrapper()
+            depth_video = cv2.VideoCapture(self.video_path)
+            if not depth_video.isOpened():
+                raise RuntimeError(
+                    f"Could not open video for depth inference: "
+                    f"{self.video_path}"
+                )
 
             for result in result_generator:
                 frame_count += 1
                 predictions = result["predictions"]
                 visualizations = result["visualization"]
                 depth_visualization = None
-                if depth_estimator is not None and depth_video is not None:
-                    frame_read, source_frame = depth_video.read()
-                    if not frame_read:
-                        raise RuntimeError(
-                            "Could not read source video frame "
-                            f"{frame_count} for depth inference."
-                        )
-                    depth_map = depth_estimator.infer_image(source_frame)
-                    normalized_depth = cv2.normalize(
-                        depth_map,
-                        None,
-                        0,
-                        255,
-                        cv2.NORM_MINMAX,
-                        cv2.CV_8U,
+                frame_read, source_frame = depth_video.read()
+                if not frame_read:
+                    raise RuntimeError(
+                        "Could not read source video frame "
+                        f"{frame_count} for depth inference."
                     )
-                    depth_visualization = cv2.applyColorMap(
-                        normalized_depth,
-                        cv2.COLORMAP_INFERNO,
-                    )
+                depth_map = depth_estimator.infer_image(source_frame)
+                normalized_depth = cv2.normalize(
+                    depth_map,
+                    None,
+                    0,
+                    255,
+                    cv2.NORM_MINMAX,
+                    cv2.CV_8U,
+                )
+                depth_visualization = cv2.applyColorMap(
+                    normalized_depth,
+                    cv2.COLORMAP_INFERNO,
+                )
                 frame_pixel_distances = {}
                 frame_planar_distances = {}
                 frame_euclidean_distances = {}
@@ -192,13 +190,30 @@ class MMPoseVideo_With_Monocular_Depth:
                 frame_pair_coordinates = {}
                 frame_scale_factors = {}
 
-                print(f"\n========== FRAME {frame_count} ==========")
-
-                if not predictions or not predictions[0]:
-                    print("No person detected")
-                else:
+                if predictions and predictions[0]:
                     for person_number, person in enumerate(predictions[0], 1):
                         keypoints = person["keypoints"]
+                        depth_height, depth_width = depth_map.shape[:2]
+                        for joint_index, joint_name in enumerate(
+                            self.keypoint_names
+                        ):
+                            x = int(round(float(keypoints[joint_index][0])))
+                            y = int(round(float(keypoints[joint_index][1])))
+                            x = min(max(x, 0), depth_width - 1)
+                            y = min(max(y, 0), depth_height - 1)
+                            x_start = max(x - 2, 0)
+                            x_end = min(x + 3, depth_width)
+                            y_start = max(y - 2, 0)
+                            y_end = min(y + 3, depth_height)
+                            joint_depth = float(
+                                depth_map[y_start:y_end, x_start:x_end].mean()
+                            )
+                            if(joint_name == "Right Wrist"):
+                                print(
+                                    f"Frame {frame_count}, Person {person_number}, "
+                                    f"{joint_name}: {joint_depth}"
+                                )
+
                         pixel_distances = {
                             measurement_name: hypot(
                                 float(keypoints[first_index][0])
@@ -323,25 +338,6 @@ class MMPoseVideo_With_Monocular_Depth:
                             person_scale_factors
                         )
 
-                        print(f"\nPerson {person_number}:")
-                        for measurement_name, distance in euclidean_distances.items():
-                            scale_factor = person_scale_factors[
-                                measurement_name
-                            ]
-                            if distance is None:
-                                print(
-                                    f"{measurement_name}: cannot satisfy "
-                                    "specified 3D distance with this scale "
-                                    "factor."
-                                )
-                            else:
-                                print(
-                                    f"{measurement_name}: 3D distance="
-                                    f"{distance:.2f}, Z="
-                                    f"{z_distances[measurement_name]:.2f}, "
-                                    f"scale={scale_factor:.6f} units/pixel"
-                                )
-
                 if len(visualizations) != 1:
                     raise RuntimeError(
                         "Expected one visualization frame per video result."
@@ -414,8 +410,6 @@ class MMPoseVideo_With_Monocular_Depth:
                 cv2.destroyWindow("MMPose video")
                 cv2.destroyWindow("Depth Anything V2")
 
-        print("\nVideo processing complete!")
-        print(f"Total frames processed: {frame_count}")
         return frame_count
 
     def _reconstruct_joint_coordinates(

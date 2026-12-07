@@ -1,5 +1,6 @@
 from MMPose_Altered_for_depth_perception.Additions.Software_Calculated_Depth.MMPose_video import MMPoseVideo 
-from MMPose_Altered_for_depth_perception.Additions.Monocular_Depth.MMPose_video_with_Monocular_depth import MMPoseVideo_With_Monocular_Depth
+from MMPose_Altered_for_depth_perception.Additions.Monocular_Depth.MMPose_video_with_Monocular_depth import MMPoseVideo_With_Monocular_Depth as MMPoseVideo_Deep_Anything
+from MMPose_Altered_for_depth_perception.Additions.ZoeDepth.MMPose_ZoeDepth import MMPoseVideo as MMPoseVideo_ZoeDepth
 import cv2
 import torch
 
@@ -46,10 +47,30 @@ user_measurements = {
 
 if __name__ == "__main__":
 
-    # MMPoseVideo(video_path="Tests/test2.mp4", 
-    #             user_measurements=user_measurements, 
-    #             baseline_measurement="left_hip-right_hip")
+    # For running MMPose with software calculated depth
+    MMPoseVideo(video_path="Tests/Short.mp4", 
+                user_measurements=user_measurements, 
+                baseline_measurement="left_hip-right_hip")
 
-    MMPoseVideo_With_Monocular_Depth(video_path="Tests/Short.mp4", 
-                                    user_measurements=user_measurements, 
-                                    baseline_measurement="left_hip-right_hip")
+    # For running Deep Anything V2 MDE
+    # MMPoseVideo_Deep_Anything(video_path="Tests/Short.mp4", 
+    #                                 user_measurements=user_measurements, 
+    #                                 baseline_measurement="left_hip-right_hip")
+
+    # Needed for ZoeDepth MDE to run
+    # torch.hub.help("intel-isl/MiDaS", "DPT_BEiT_L_384", force_reload=True)  # Triggers fresh download of MiDaS repo
+    # repo = "isl-org/ZoeDepth"
+    # # Zoe_N
+    # model_zoe_n = torch.hub.load(repo, "ZoeD_N", pretrained=True)
+
+    # # Zoe_K
+    # model_zoe_k = torch.hub.load(repo, "ZoeD_K", pretrained=True)
+
+    # # Zoe_NK
+    # model_zoe_nk = torch.hub.load(repo, "ZoeD_NK", pretrained=True)
+
+
+    # For running ZoeDepth MDE
+    # MMPoseVideo_ZoeDepth(video_path="Tests/Short.mp4", 
+    #                                 user_measurements=user_measurements, 
+    #                                 baseline_measurement="left_hip-right_hip")
